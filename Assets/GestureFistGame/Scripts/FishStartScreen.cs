@@ -15,16 +15,25 @@ namespace GestureFistGame
     private Text bestLabel,menuHint;
     private Button[] options=new Button[4];
     private int selected;
-    private RectTransform art;
+    private RectTransform art, backdrop;
     private UnityEngine.Video.VideoPlayer openingVideo;
     private RenderTexture openingTexture;
+    private float openingDeadline;
     private RectTransform settings;
     private int settingSelected;
     private bool leftArmed,rightArmed;
     private float leftWave=-10,rightWave=-10,cooldown;
     private void ApplyOpeningArt(){
       var bg=Resources.Load<Texture2D>("Opening/Background");if(bg==null)return;
-      art=Panel("OpeningArtwork",menu,new Vector2(2048,1152),Vector2.zero,false);art.SetAsFirstSibling();
+      backdrop = Panel("OpeningBackdrop", menu, Vector2.zero, Vector2.zero, false);
+      backdrop.anchorMin = Vector2.zero;
+      backdrop.anchorMax = Vector2.one;
+      backdrop.offsetMin = backdrop.offsetMax = Vector2.zero;
+      backdrop.SetAsFirstSibling();
+      var backdropImage = backdrop.gameObject.AddComponent<RawImage>();
+      backdropImage.texture = Resources.Load<Texture2D>("Opening/EdgeBackdrop");
+      backdropImage.raycastTarget = false;
+      art=Panel("OpeningArtwork",menu,new Vector2(2048,1152),Vector2.zero,false);art.SetSiblingIndex(1);
       var image=art.gameObject.AddComponent<RawImage>();image.texture=bg;image.raycastTarget=false;
       foreach(Transform child in card)if(child.name=="Label")child.gameObject.SetActive(false);
       card.GetComponent<Image>().enabled=false;
@@ -35,22 +44,44 @@ namespace GestureFistGame
         r.anchorMin=r.anchorMax=Vector2.one*.5f;r.sizeDelta=new Vector2(w[i],h[i]);r.anchoredPosition=new Vector2(x[i]+w[i]*.5f-1024,576-y[i]-h[i]*.5f);
         foreach(Transform child in r)child.gameObject.SetActive(false);
         var texture=Resources.Load<Texture2D>("Opening/"+assets[i]);var graphic=button.GetComponent<Image>();
-        graphic.sprite=Sprite.Create(texture,new Rect(0,0,texture.width,texture.height),Vector2.one*.5f);graphic.type=Image.Type.Simple;graphic.color=Color.white;
+        graphic.sprite=Sprite.Create(texture,new Rect(0,0,texture.width,texture.height),Vector2.one*.5f);graphic.type=Image.Type.Simple;graphic.preserveAspect=true;graphic.color=Color.white;
       }
     }
     private void Start(){
       var clip=Resources.Load<UnityEngine.Video.VideoClip>("Opening/Opening");
       if(clip!=null){
        var overlay=Panel("OpeningVideo",transform,new Vector2(2048,1152),Vector2.zero,false);overlay.anchorMin=Vector2.zero;overlay.anchorMax=Vector2.one;overlay.offsetMin=overlay.offsetMax=Vector2.zero;
-       openingTexture=new RenderTexture(1280,720,0);overlay.gameObject.AddComponent<RawImage>().texture=openingTexture;
+       openingTexture = new RenderTexture(1280, 720, 0);
+       var videoImage = overlay.gameObject.AddComponent<RawImage>();
+       videoImage.texture = openingTexture;
+       videoImage.enabled = false;
        openingVideo=overlay.gameObject.AddComponent<UnityEngine.Video.VideoPlayer>();openingVideo.clip=clip;openingVideo.renderMode=UnityEngine.Video.VideoRenderMode.RenderTexture;openingVideo.targetTexture=openingTexture;openingVideo.audioOutputMode=UnityEngine.Video.VideoAudioOutputMode.None;
-       var skip=overlay.gameObject.AddComponent<Button>();skip.onClick.AddListener(()=>{openingVideo.Stop();overlay.gameObject.SetActive(false);});
-       openingVideo.loopPointReached+=v=>overlay.gameObject.SetActive(false);openingVideo.errorReceived+=(v,e)=>overlay.gameObject.SetActive(false);openingVideo.Play();
+       var skip = overlay.gameObject.AddComponent<Button>();
+       skip.targetGraphic = videoImage;
+       skip.onClick.AddListener(CloseOpeningVideo);
+       openingVideo.playOnAwake = false;
+       openingVideo.sendFrameReadyEvents = true;
+       openingVideo.frameReady += (player, frame) =>
+       {
+         videoImage.enabled = true;
+         player.sendFrameReadyEvents = false;
+         openingDeadline = Time.unscaledTime + (float)clip.length + 2f;
+       };
+       openingVideo.loopPointReached += player => CloseOpeningVideo();
+       openingVideo.errorReceived += (player, error) => CloseOpeningVideo();
+       openingDeadline = Time.unscaledTime + 4f;
+       openingVideo.Play();
       }
       ui.input.PoseUpdated+=MenuPose;if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-batchmode")<0)ui.UseGesture();}
+    private void CloseOpeningVideo()
+    {
+      openingVideo.Stop();
+      openingVideo.gameObject.SetActive(false);
+    }
+
     private void OnDestroy(){if(openingTexture!=null){openingTexture.Release();Destroy(openingTexture);}if(ui!=null&&ui.input!=null)ui.input.PoseUpdated-=MenuPose;}
     public void MenuAction(int direction){
-      if(openingVideo!=null&&openingVideo.gameObject.activeSelf){if(direction==0){openingVideo.Stop();openingVideo.gameObject.SetActive(false);}return;}
+      if(openingVideo!=null&&openingVideo.gameObject.activeSelf){if(direction==0){CloseOpeningVideo();}return;}
       if(started)return;
       var pages=GetComponent<FishPageCards>();
       if(pages!=null&&pages.Teaching){if(direction==0)pages.ConfirmTutorial();return;}
@@ -134,6 +165,7 @@ namespace GestureFistGame
     public void ReturnHome() { started=false; game.ReturnToMenu(); SetHud(false); menu.gameObject.SetActive(true); menu.SetAsLastSibling(); }
     public void Begin(bool gesture)
     {
+      if (openingVideo != null && openingVideo.gameObject.activeSelf) CloseOpeningVideo();
       started=true; menu.gameObject.SetActive(false); SetHud(true);
       if(gesture) ui.UseGesture(); else ui.UseMouse();
       game.StartCampaign(); EventSystem.current?.SetSelectedGameObject(null);
@@ -148,6 +180,8 @@ namespace GestureFistGame
 #if UNITY_EDITOR
       if(!started){if(Input.GetKeyDown(KeyCode.DownArrow))MenuAction(1);if(Input.GetKeyDown(KeyCode.UpArrow))MenuAction(-1);if(Input.GetKeyDown(KeyCode.Return))MenuAction(0);}
 #endif
+      if (openingVideo != null && openingVideo.gameObject.activeSelf && Time.unscaledTime >= openingDeadline)
+        CloseOpeningVideo();
       Layout();
       bestLabel.text="历史最佳 " + game.BestScore + " 分";
       for(int i=0;i<3;i++) counts[i].text="×" + game.CapturedCount(species[i]);
@@ -166,7 +200,17 @@ namespace GestureFistGame
       counters.localScale=Vector3.one*(wide?.72f:.86f);
       card.sizeDelta=wide?new Vector2(1300,860):new Vector2(1000,960);
       card.localScale=Vector3.one;
-      if(art!=null){var r=(RectTransform)menu;art.localScale=Vector3.one*Mathf.Min(r.rect.width/2048f,r.rect.height/1152f);settings.SetAsLastSibling();}
+      if (art != null)
+      {
+        art.localScale = Vector3.one * Mathf.Min(menu.rect.width / 2048f, menu.rect.height / 1152f);
+        // Extend the decorative background through the display cutout insets.
+        var canvasRect = ((RectTransform)transform).rect;
+        var safe = Screen.safeArea;
+        backdrop.offsetMin = -new Vector2(canvasRect.width * safe.xMin / Screen.width,
+                                          canvasRect.height * safe.yMin / Screen.height);
+        backdrop.offsetMax = new Vector2(canvasRect.width * (1f - safe.xMax / Screen.width),
+                                         canvasRect.height * (1f - safe.yMax / Screen.height));
+      }
     }
     private RectTransform Panel(string name,Transform parent,Vector2 size,Vector2 position,bool rounded)
     {
