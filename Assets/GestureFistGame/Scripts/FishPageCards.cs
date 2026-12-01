@@ -3,7 +3,9 @@ using UnityEngine.UI;
 namespace GestureFistGame {
  [DefaultExecutionOrder(300)]
  public sealed class FishPageCards:MonoBehaviour {
-  Text resultTitle, advanceText;
+  Text resultTitle, advanceText, homeText;
+  int resultSelection;
+  bool resultWasVisible;
   FishGameUI ui;RectTransform tutorial,results;Text[] values=new Text[6];Text[] responses=new Text[2],perfects=new Text[2];bool gesture,teaching;
   RectTransform Card(string name,Transform parent,Vector2 min,Vector2 max,Color color){var go=new GameObject(name,typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);var r=go.GetComponent<RectTransform>();r.anchorMin=min;r.anchorMax=max;r.offsetMin=r.offsetMax=Vector2.zero;FishUiTheme.Card(go.GetComponent<Image>(),color);return r;}
   Text Label(Transform parent,string text,Vector2 min,Vector2 max,int size){var go=new GameObject("Label",typeof(RectTransform),typeof(Text));go.transform.SetParent(parent,false);var r=go.GetComponent<RectTransform>();r.anchorMin=min;r.anchorMax=max;r.offsetMin=r.offsetMax=Vector2.zero;var t=go.GetComponent<Text>();t.font=ui.scoreText.font;t.text=text;t.fontSize=size;t.alignment=TextAnchor.MiddleCenter;t.color=new Color(.14f,.22f,.28f);t.raycastTarget=false;return t;}
@@ -12,6 +14,7 @@ namespace GestureFistGame {
    var rect = Card(text, parent, min, max, new Color(.16f,.55f,.61f));
    var button = rect.gameObject.AddComponent<Button>();
    button.targetGraphic = rect.GetComponent<Image>();
+   if (parent == results) button.transition = Selectable.Transition.None;
    button.onClick.AddListener(action);
    var label = Label(rect, text, Vector2.zero, Vector2.one, 34);
    label.color = Color.white;
@@ -54,6 +57,7 @@ namespace GestureFistGame {
    Button(results,"再来一局",new Vector2(.21f,.025f),new Vector2(.47f,.15f),()=>{if(ui.game.CanAdvance)ui.game.AdvanceStage();else if(ui.game.Stage==3 && ui.game.IsFinished)ui.game.ReplayCampaign();else ui.game.ResetRound();});
    advanceText=results.Find("再来一局/Label").GetComponent<Text>();
    Button(results,"返回首页",new Vector2(.53f,.025f),new Vector2(.79f,.15f),()=>GetComponent<FishStartScreen>().ReturnHome());
+   homeText=results.Find("返回首页/Label").GetComponent<Text>();
    tutorial.gameObject.SetActive(false);results.gameObject.SetActive(false);
   }
   void FitCharacter(string name,float left,float right){
@@ -67,6 +71,45 @@ namespace GestureFistGame {
   public bool Teaching => teaching;
   public void ConfirmTutorial(){teaching=false;tutorial.gameObject.SetActive(false);}
   public void ShowTutorial(bool camera){gesture=camera;teaching=true;tutorial.gameObject.SetActive(true);tutorial.SetAsLastSibling();}
-  void LateUpdate(){FitCharacter("RecognitionCharacter",.02f,.2f);FitCharacter("RaiseHandsCharacter",.8f,.98f);tutorial.gameObject.SetActive(teaching);if(teaching)tutorial.SetAsLastSibling();var g=ui.game;results.gameObject.SetActive(g.IsFinished);if(!g.IsFinished)return;if(ui.finishPanel!=null)ui.finishPanel.SetActive(false);results.SetAsLastSibling();resultTitle.text=g.StageName+" · "+(g.CanAdvance?"完成":"成绩");advanceText.text=g.CanAdvance?"下一关":g.Stage==3?"重新挑战":"重试本关";values[0].text=g.Catches+" 条";values[1].text=g.Score.ToString();values[2].text=g.SyncRate.ToString("P0");values[3].text=g.LongestCombo.ToString();values[4].text=new string('★',g.Stars)+new string('☆',3-g.Stars);values[5].text=g.BestScore+" 分";for(int i=0;i<2;i++){responses[i].text=g.PlayerResponse(i);perfects[i].text=g.PerfectWaves.ToString();}}
+  public void ResultAction(int direction)
+  {
+   if (!ui.game.IsFinished || !results.gameObject.activeSelf) return;
+   if (direction == 0)
+   {
+    var label = resultSelection == 0 ? advanceText : homeText;
+    label.GetComponentInParent<Button>().onClick.Invoke();
+   }
+   else
+   {
+    resultSelection = direction > 0 ? 1 : 0;
+    RefreshResultSelection();
+   }
+  }
+
+  void RefreshResultSelection()
+  {
+   string advance = ui.game.CanAdvance ? "下一关" : ui.game.Stage == 3 ? "重新挑战" : "重试本关";
+   SetResultLabel(advanceText, advance, resultSelection == 0);
+   SetResultLabel(homeText, "返回首页", resultSelection == 1);
+  }
+
+  static void SetResultLabel(Text label, string caption, bool selected)
+  {
+   var image = label.transform.parent.GetComponent<Image>();
+   image.color = selected ? new Color(1f, .91f, .68f) : new Color(.83f, .93f, .95f);
+   var outline = image.GetComponent<Outline>();
+   if (outline == null)
+   {
+    outline = image.gameObject.AddComponent<Outline>();
+    outline.effectColor = new Color(.70f, .43f, .16f);
+    outline.effectDistance = new Vector2(4f, -4f);
+   }
+   outline.enabled = selected;
+   label.color = selected ? new Color(.36f,.24f,.12f) : new Color(.16f,.36f,.41f);
+   label.fontStyle = selected ? FontStyle.Bold : FontStyle.Normal;
+   label.text = selected ? "▶  " + caption : caption;
+  }
+
+  void LateUpdate(){FitCharacter("RecognitionCharacter",.02f,.2f);FitCharacter("RaiseHandsCharacter",.8f,.98f);tutorial.gameObject.SetActive(teaching);if(teaching)tutorial.SetAsLastSibling();var g=ui.game;results.gameObject.SetActive(g.IsFinished);if(!g.IsFinished){resultWasVisible=false;return;}if(!resultWasVisible){resultSelection=0;resultWasVisible=true;}if(ui.finishPanel!=null)ui.finishPanel.SetActive(false);results.SetAsLastSibling();resultTitle.text=g.StageName+" · "+(g.CanAdvance?"完成":"成绩");RefreshResultSelection();values[0].text=g.Catches+" 条";values[1].text=g.Score.ToString();values[2].text=g.SyncRate.ToString("P0");values[3].text=g.LongestCombo.ToString();values[4].text=new string('★',g.Stars)+new string('☆',3-g.Stars);values[5].text=g.BestScore+" 分";for(int i=0;i<2;i++){responses[i].text=g.PlayerResponse(i);perfects[i].text=g.PerfectWaves.ToString();}}
  }
 }

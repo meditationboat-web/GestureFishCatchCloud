@@ -22,6 +22,8 @@ namespace GestureFistGame
     private RectTransform settings;
     private int settingSelected;
     private bool leftArmed,rightArmed;
+    private bool resultGesture;
+    private int menuPoseCount;
     private float leftWave=-10,rightWave=-10,cooldown;
     private void ApplyOpeningArt(){
       var bg=Resources.Load<Texture2D>("Opening/Background");if(bg==null)return;
@@ -77,8 +79,12 @@ namespace GestureFistGame
       ui.input.PoseUpdated+=MenuPose;if(System.Array.IndexOf(System.Environment.GetCommandLineArgs(),"-batchmode")<0)ui.UseGesture();}
     private void OnDestroy(){if(openingTexture!=null){openingTexture.Release();Destroy(openingTexture);}if(ui!=null&&ui.input!=null)ui.input.PoseUpdated-=MenuPose;}
     public void MenuAction(int direction){
-      if(started)return;
       var pages=GetComponent<FishPageCards>();
+      if (started)
+      {
+        if (game.IsFinished) pages?.ResultAction(direction);
+        return;
+      }
       if(pages!=null&&pages.Teaching){if(direction==0)pages.ConfirmTutorial();return;}
       if(settings!=null&&settings.gameObject.activeSelf){
         if(direction!=0)settingSelected=(settingSelected+(direction>0?1:2))%3;
@@ -88,12 +94,43 @@ namespace GestureFistGame
       }
       if(direction!=0)selected=(selected+(direction>0?1:3))%4;
       else options[selected].onClick.Invoke();
-      for(int i=0;i<4;i++)options[i].GetComponent<Image>().color=art!=null?(i==selected?Color.white:new Color(.78f,.78f,.78f)):i==selected?new Color(.4f,.7f,.2f):new Color(.7f,.86f,.34f);
+      RefreshOpeningSelection();
     }
     void MenuPose(Mediapipe.Tasks.Vision.PoseLandmarker.PoseLandmarkerResult result){
-      if(started||result.poseLandmarks==null||result.poseLandmarks.Count!=1){leftArmed=rightArmed=false;leftWave=rightWave=-10;return;}
-      var p=result.poseLandmarks[0].landmarks;if(p==null||p.Count<17)return;
-      foreach(int i in new[]{11,12,15,16})if((p[i].visibility??1)<.5f||(p[i].presence??1)<.5f){leftArmed=rightArmed=false;leftWave=rightWave=-10;return;}
+      bool onResults = started && game.IsFinished;
+      int count = result.poseLandmarks?.Count ?? 0;
+      if (onResults != resultGesture || count != menuPoseCount)
+      {
+        ResetMenuPose();
+        resultGesture = onResults;
+        menuPoseCount = count;
+      }
+      if ((started && !onResults) || count == 0 || (!onResults && count != 1))
+      {
+        ResetMenuPose();
+        return;
+      }
+
+      // Use the leftmost tracked player on results so gestures cannot combine across players.
+      var p = result.poseLandmarks[0].landmarks;
+      for (int i = 1; i < count; i++)
+      {
+        var candidate = result.poseLandmarks[i].landmarks;
+        if (candidate == null || candidate.Count < 17) continue;
+        if (p == null || p.Count < 17 || candidate[11].x + candidate[12].x < p[11].x + p[12].x)
+          p = candidate;
+      }
+      if (p == null || p.Count < 17)
+      {
+        ResetMenuPose();
+        return;
+      }
+      foreach (int i in new[] {11,12,15,16})
+        if ((p[i].visibility ?? 1) < .5f || (p[i].presence ?? 1) < .5f)
+        {
+          ResetMenuPose();
+          return;
+        }
       float now=Time.unscaledTime;if(now<cooldown)return;
       float width=Mathf.Max(.05f,Mathf.Abs(p[11].x-p[12].x));
       if(p[15].y>p[11].y+width*.1f)leftArmed=true;
@@ -104,6 +141,29 @@ namespace GestureFistGame
       else if(leftWave>0&&now-leftWave>.4f){MenuAction(-1);leftWave=-10;cooldown=now+.4f;}
       else if(rightWave>0&&now-rightWave>.4f){MenuAction(1);rightWave=-10;cooldown=now+.4f;}
     }
+    private void RefreshOpeningSelection()
+    {
+      for (int i = 0; i < options.Length; i++)
+      {
+        var image = options[i].GetComponent<Image>();
+        image.color = i == selected ? Color.white : new Color(.78f,.78f,.78f);
+        var outline = image.GetComponent<Outline>();
+        if (outline == null)
+        {
+          outline = image.gameObject.AddComponent<Outline>();
+          outline.effectColor = new Color(1f,.82f,.32f);
+          outline.effectDistance = new Vector2(6,-6);
+        }
+        outline.enabled = i == selected;
+      }
+    }
+
+    private void ResetMenuPose()
+    {
+      leftArmed = rightArmed = false;
+      leftWave = rightWave = -10f;
+    }
+
     void RefreshSettings(){
       var labels=settings.GetComponentsInChildren<Text>();
       labels[0].text="设置";
@@ -153,7 +213,7 @@ namespace GestureFistGame
       MakeButton(menu,"键盘测试 Q / P",new Vector2(700,-450),()=>Begin(false));
 #endif
       ApplyOpeningArt();
-      for(int i=0;i<4;i++)if(art!=null)options[i].GetComponent<Image>().color=i==selected?Color.white:new Color(.78f,.78f,.78f);
+      RefreshOpeningSelection();
       SetHud(false);
       Layout();
     }
@@ -173,7 +233,7 @@ namespace GestureFistGame
     private void Update()
     {
 #if UNITY_EDITOR
-      if(!started){if(Input.GetKeyDown(KeyCode.DownArrow))MenuAction(1);if(Input.GetKeyDown(KeyCode.UpArrow))MenuAction(-1);if(Input.GetKeyDown(KeyCode.Return))MenuAction(0);}
+      if(!started || game.IsFinished){if(Input.GetKeyDown(KeyCode.DownArrow))MenuAction(1);if(Input.GetKeyDown(KeyCode.UpArrow))MenuAction(-1);if(Input.GetKeyDown(KeyCode.Return))MenuAction(0);}
 #endif
       Layout();
       bestLabel.text="历史最佳 " + game.BestScore + " 分";
