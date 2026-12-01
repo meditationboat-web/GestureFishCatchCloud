@@ -1,18 +1,39 @@
 using UnityEngine;using UnityEngine.UI;using UnityEngine.Video;
 namespace GestureFistGame {
  [DefaultExecutionOrder(1300)]public sealed class SeaRiverPresentation:MonoBehaviour {
- FishGameUI ui;RawImage border,water;VideoPlayer video;RenderTexture texture;
+ FishGameUI ui;RawImage border,water,netArtwork;VideoPlayer video;RenderTexture texture;
  void Start(){ui=GetComponent<FishGameUI>();var river=transform.Find("SafeArea/CentralRiver");
  var go=new GameObject("VideoRiverWater",typeof(RectTransform),typeof(RawImage));go.transform.SetParent(transform,false);water=go.GetComponent<RawImage>();water.raycastTarget=false;Stretch(water.rectTransform);go.transform.SetAsFirstSibling();
  texture=new RenderTexture(512,1024,0);water.texture=texture;water.color=Color.white;water.uvRect=new Rect(.002f,.078f,.996f,.844f);
  video=go.AddComponent<VideoPlayer>();video.clip=Resources.Load<VideoClip>("SeaUI/RiverWater");video.renderMode=VideoRenderMode.RenderTexture;video.targetTexture=texture;video.aspectRatio=VideoAspectRatio.Stretch;video.isLooping=true;video.audioOutputMode=VideoAudioOutputMode.None;video.errorReceived+=(v,e)=>{water.enabled=false;Debug.LogWarning("River video: "+e);};video.prepareCompleted+=v=>v.Play();video.Prepare();
+ var netObject = new GameObject("PSD Fishing Net", typeof(RectTransform), typeof(RawImage));
+ netObject.transform.SetParent(transform.Find("SafeArea"),false);
+ netArtwork = netObject.GetComponent<RawImage>();
+ netArtwork.texture = Resources.Load<Texture2D>("SeaUI/FishingNet");
+ netArtwork.raycastTarget = false;
  var frame=new GameObject("SeaGameFrame",typeof(RectTransform),typeof(RawImage));frame.transform.SetParent(transform,false);border=frame.GetComponent<RawImage>();border.texture=Resources.Load<Texture2D>("SeaUI/GameFrame");border.raycastTarget=false;Stretch(border.rectTransform);
  }
  void LateUpdate(){if(ui==null)return;bool active=ui.game.IsRunning||ui.game.IsFinished;border.gameObject.SetActive(active);water.gameObject.SetActive(active);if(header!=null)header.gameObject.SetActive(active);
+ netArtwork.enabled = active && netArtwork.texture != null;
  if(active){
+ LayoutNet();
  var river=transform.Find("SafeArea/CentralRiver") as RectTransform;var wr=water.rectTransform;wr.anchorMin=new Vector2(670f/1980f,0);wr.anchorMax=new Vector2(1275f/1980f,1);wr.offsetMin=wr.offsetMax=Vector2.zero;water.transform.SetSiblingIndex(1);river.SetSiblingIndex(1);
  foreach(var surface in FindObjectsOfType<InteractiveWaterSurface>())foreach(var renderer in surface.GetComponentsInChildren<Renderer>())renderer.enabled=false;
  LayoutHud();border.transform.SetAsLastSibling();var safe=transform.Find("SafeArea");safe.SetAsLastSibling();}if(video!=null&&video.isPrepared){if(ui.game.Phase==FishGameController.RoundPhase.Paused)video.Pause();else if(!video.isPlaying)video.Play();}}
+ void LayoutNet()
+ {
+   var net = ui.game.net;
+   if (net == null || netArtwork.texture == null) return;
+   var rect = netArtwork.rectTransform;
+   float lift = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(net.restHeight, net.raisedHeight, net.transform.localPosition.y));
+   float rise = .10f * lift;
+   rect.anchorMin = new Vector2(587f / 1980f, 1f - 1004f / 1080f + rise);
+   rect.anchorMax = new Vector2(1371f / 1980f, 1f - 621f / 1080f + rise);
+   rect.offsetMin = rect.offsetMax = Vector2.zero;
+   rect.SetSiblingIndex(2);
+   foreach (var renderer in net.GetComponentsInChildren<Renderer>())
+     renderer.enabled = false;
+ }
  RectTransform header;Text timeValue,syncValue;
  RectTransform Item(string name,float x,float y,float w,float h){var go=new GameObject(name,typeof(RectTransform));go.transform.SetParent(header,false);var r=go.GetComponent<RectTransform>();r.anchorMin=r.anchorMax=new Vector2(0,1);r.pivot=new Vector2(0,1);r.anchoredPosition=new Vector2(x,-y);r.sizeDelta=new Vector2(w,h);return r;}
  void Picture(string name,float x,float y,float w,float h,string asset){var r=Item(name,x,y,w,h);var image=r.gameObject.AddComponent<Image>();image.sprite=SeaUiArt.Load(asset);image.color=Color.white;image.raycastTarget=false;}

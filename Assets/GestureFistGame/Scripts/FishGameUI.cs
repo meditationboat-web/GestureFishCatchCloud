@@ -101,7 +101,7 @@ namespace GestureFistGame
       {
 
         if (cameraDebugText != null)
-          cameraDebugText.text = input.CameraReady ? "已识别 " + input.DetectedPlayers + "/2 位玩家 · 双手均需入镜" : "相机连接中，可点击重连";
+          cameraDebugText.text = input.CameraReady ? "已识别 " + input.DetectedPlayers + "/2 位玩家 · 双手均需入镜" : tracker != null ? tracker.Status : "等待摄像头";
       }
       else if (cameraDebugText != null)
       {

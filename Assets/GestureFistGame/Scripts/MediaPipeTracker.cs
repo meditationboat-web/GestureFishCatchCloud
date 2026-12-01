@@ -31,8 +31,7 @@ namespace GestureFistGame
     public bool PoseImageVerticallyMirrored => _webcam != null && _webcam.videoVerticallyMirrored;
     [Tooltip("部分 Android WebCamTexture 会把视频再倒置 180°；当前手机预览使用此补偿")]
     public int previewRotationOffset = 180;
-    [Tooltip("Skip the Intel virtual driver whose RGB24 subtype can block Unity WebCamTexture.Play on Windows.")]
-    public bool skipUnsupportedIntelVirtualCamera = true;
+    private float _nextCameraRetry = -1f;
     public string Status { get; private set; } = "摄像头准备中";
     private bool NeedsPose => fishInput != null || usePose;
     private bool NeedsHands => fishInput == null || input != null;
@@ -159,6 +158,7 @@ namespace GestureFistGame
     {
       if (_starting) yield break;
       _starting = true;
+      _nextCameraRetry = -1f;
       StopCamera();
       _hasFirstFrame = false;
       _lastCameraError = "";
@@ -209,20 +209,18 @@ namespace GestureFistGame
       float deviceUntil = Time.realtimeSinceStartup + 4f;
       while (Time.realtimeSinceStartup < deviceUntil)
       {
-        allDevices = WebCamTexture.devices;
+        allDevices = Array.FindAll(WebCamTexture.devices ?? Array.Empty<WebCamDevice>(), IsSupportedCamera);
         if (allDevices != null && allDevices.Length > 0) break;
         yield return null;
       }
       if (allDevices == null) allDevices = new WebCamDevice[0];
-      var devices = Array.FindAll(allDevices, d => !skipUnsupportedIntelVirtualCamera ||
-        !d.name.Equals("Intel Virtual Camera", StringComparison.OrdinalIgnoreCase));
+      var devices = allDevices;
       _deviceState = allDevices.Length + " 个设备";
       Debug.Log("GESTURE_CAMERAS: " + string.Join(", ", Array.ConvertAll(allDevices,d=>d.name)));
       if (devices.Length == 0)
       {
-        Status = allDevices.Length > 0
-          ? "Intel 虚拟摄像头格式不兼容 · 请接入 USB 摄像头后重试 · F2 测试物理"
-          : "未发现摄像头 · 接好后点“重试摄像头” · F2 可测试物理";
+        Status = "未检测到可用摄像头，请启用内置摄像头或接入 USB 摄像头";
+        _nextCameraRetry = Time.realtimeSinceStartup + 2f;
         _lastCameraError = "WebCamTexture.devices 为空";
         _starting = false;
         yield break;
@@ -269,15 +267,29 @@ namespace GestureFistGame
       _starting = false;
     }
 
+    private static bool IsSupportedCamera(WebCamDevice device)
+    {
+      bool windows = Application.platform == RuntimePlatform.WindowsPlayer ||
+                     Application.platform == RuntimePlatform.WindowsEditor;
+      return !windows || !device.name.Equals("Intel Virtual Camera", StringComparison.OrdinalIgnoreCase);
+    }
+
     public void RetryCamera() { if (!_starting) StartCoroutine(StartCamera()); }
     public void SuspendCamera()
     {
+      _nextCameraRetry = -1f;
       StopAllCoroutines();_starting=false;StopCamera();Status="点击“手势控制”启动摄像头";
     }
     public void NextCamera() { if (_starting) return; _cameraIndex++; preferredCamera=""; RetryCamera(); }
 
     private void Update()
     {
+      if (!_starting && _nextCameraRetry >= 0f && Time.realtimeSinceStartup >= _nextCameraRetry)
+      {
+        _nextCameraRetry = Time.realtimeSinceStartup + 2f;
+        if (WebCamTexture.devices != null && Array.Exists(WebCamTexture.devices, IsSupportedCamera))
+          RetryCamera();
+      }
       if (!CameraReady || !_webcam.didUpdateThisFrame || !ModelsReady || Time.unscaledTime < _nextFrame) return;
       _nextFrame = Time.unscaledTime + 1f / inferenceFps;
       int width=_webcam.width, height=_webcam.height;

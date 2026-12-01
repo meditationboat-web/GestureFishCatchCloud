@@ -11,6 +11,7 @@ namespace GestureFistGame
     private Text placeholder;
     private RenderTexture riverTexture;
     private RectTransform riverRect;
+    private bool? netWide;
     private Camera displayCamera;
     private RawImage meadowBackground;
     private Camera meadowCamera;
@@ -66,11 +67,26 @@ namespace GestureFistGame
       }
       foreach(var water in FindObjectsOfType<InteractiveWaterSurface>())RiverOnly(water.transform);
       foreach(var fish in FindObjectsOfType<FishTarget>())RiverOnly(fish.transform);
-      var net=FindObjectOfType<FishNetController>();if(net!=null){RiverOnly(net.transform);net.linkVisualToHands=false;net.transform.localScale=new Vector3(1.4f,1.4f,2.15f);}
+      var net=FindObjectOfType<FishNetController>();if(net!=null){RiverOnly(net.transform);net.linkVisualToHands=false;}
       foreach(var avatar in FindObjectsOfType<FishPlayerAvatar>())foreach(var renderer in avatar.GetComponentsInChildren<Renderer>())renderer.enabled=false;
       var welcome=GetComponent<FishStartScreen>(); bool menu=welcome!=null && welcome.IsMenuOpen;
       Stretch(previewFrame,Vector2.zero,Vector2.one);
       Stretch(riverRect,new Vector2(wide?.345f:.32f,.042f),new Vector2(wide?.64f:.68f,.92f));
+      if (net != null && sceneCamera != null && netWide != wide)
+      {
+        netWide = wide;
+        const float centerX = 979f / 1980f;
+        const float centerY = 1f - 812.5f / 1080f;
+        float u = Mathf.InverseLerp(riverRect.anchorMin.x, riverRect.anchorMax.x, centerX);
+        float v = Mathf.InverseLerp(riverRect.anchorMin.y, riverRect.anchorMax.y, centerY);
+        var center = sceneCamera.ViewportToWorldPoint(new Vector3(u, v, 24f));
+        net.transform.position = new Vector3(center.x, net.transform.position.y, center.z);
+        float height = 24f * (383f / 1080f) / (riverRect.anchorMax.y - riverRect.anchorMin.y);
+        float width = 24f * sceneCamera.aspect * (784f / 1980f) / (riverRect.anchorMax.x - riverRect.anchorMin.x);
+        net.transform.localScale = new Vector3(height / (2f * FishNetGeometry.HalfWidth), 1f,
+                                               width / (2f * FishNetGeometry.HalfDepth));
+        net.ConfigureLayout(net.restHeight, net.raisedHeight);
+      }
       riverRect.gameObject.SetActive(!menu);
 
 

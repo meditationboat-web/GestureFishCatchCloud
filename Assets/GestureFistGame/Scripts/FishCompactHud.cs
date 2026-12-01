@@ -28,7 +28,7 @@ namespace GestureFistGame {
       var back=Pill("ReturnHome",new Vector2(.51f,.12f),new Vector2(.81f,.18f),new Color(.16f,.55f,.61f),Color.white,32);
       back.text="返回首页";var backImage=back.transform.parent.GetComponent<Image>();backImage.raycastTarget=true;
       home=backImage.gameObject.AddComponent<Button>();home.targetGraphic=backImage;home.onClick.AddListener(()=>GetComponent<FishStartScreen>().ReturnHome());
-      result=Pill("CooperationResult",new Vector2(.2f,.22f),new Vector2(.8f,.3f),new Color(.1f,.2f,.15f,.65f),Color.white,38);
+      result=Pill("CooperationResult",new Vector2(.2f,.61f),new Vector2(.8f,.69f),new Color(.1f,.2f,.15f,.65f),Color.white,38);
     }
     void LateUpdate(){
       var g=ui.game;bool active=g.IsRunning||g.IsFinished;root.gameObject.SetActive(active);
